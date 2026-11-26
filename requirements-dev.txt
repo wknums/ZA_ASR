@@ -1,0 +1,4 @@
+-r .local/botlhale-voice-demo/requirements.txt
+pip-audit>=2.10.1
+pip>=26.2
+setuptools>=84.1
