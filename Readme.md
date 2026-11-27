@@ -49,7 +49,18 @@ launcher and Python/Git `PATH` options in their installers. Extract FFmpeg and a
 its `bin` directory to your user `PATH`, then reopen the terminal and run the
 checks above.
 
-### 2. Create the Python environment
+### 2. Clone the repository
+
+In PowerShell, from the folder where you want to keep the project:
+
+```powershell
+git clone https://github.com/wknums/ZA_ASR.git
+Set-Location .\ZA_ASR
+```
+
+Run the remaining setup and usage commands from this repository root.
+
+### 3. Create the Python environment
 
 From the repository root in PowerShell:
 
@@ -64,7 +75,7 @@ If using another Python 3.11+ installation, replace `py -3.11` with its executab
 activation and PowerShell execution-policy changes are not required. Optional
 Streamlit and test dependencies are installed in the sections below.
 
-### 3. Configure service access
+### 4. Configure service access
 
 Obtain credentials and access to the required services from Botlhale.ai; these
 are not installed by `pip` or WinGet.
