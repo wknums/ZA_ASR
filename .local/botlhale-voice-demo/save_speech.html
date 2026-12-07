@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { margin: 0; font: 14px system-ui, sans-serif; color: #31333f; }
+    button { padding: 8px 12px; border: 1px solid #aaa; border-radius: 8px;
+             background: white; color: inherit; font: inherit; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: 0.6; }
+    #save-status { margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <button id="save-speech" type="button">Save speech MP3 as...</button>
+  <p id="save-status" role="status" aria-live="polite"></p>
+  <script id="audio-data" type="application/json">"__AUDIO_BASE64__"</script>
+  <script>
+    const button = document.getElementById("save-speech");
+    const status = document.getElementById("save-status");
+    if (!window.isSecureContext || typeof window.showSaveFilePicker !== "function") {
+      button.disabled = true;
+      status.textContent = "Save As requires Chrome or Edge on localhost or HTTPS. " +
+        "No file has been downloaded automatically.";
+    }
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      status.textContent = "Choose a folder and filename...";
+      let writable;
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: "voice.mp3",
+          types: [{ description: "MP3 audio", accept: { "audio/mpeg": [".mp3"] } }],
+          excludeAcceptAllOption: true
+        });
+        const encoded = JSON.parse(document.getElementById("audio-data").textContent);
+        const audio = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+        writable = await handle.createWritable();
+        await writable.write(audio);
+        await writable.close();
+        writable = undefined;
+        status.textContent = "Saved as " + handle.name + ".";
+      } catch (error) {
+        if (writable) {
+          try {
+            await writable.abort();
+          } catch (cleanupError) {
+            status.textContent = "Saving failed and the incomplete write could not be cancelled. " +
+              "Check the selected file. (" + cleanupError.name + ")";
+            return;
+          }
+        }
+        status.textContent = error.name === "AbortError"
+          ? "Save cancelled."
+          : "Unable to save the MP3 (" + error.name + "). " +
+            "Check browser permissions and access to the selected folder.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

@@ -356,6 +356,62 @@ class VoiceDemoTests(unittest.TestCase):
         process.stdin.flush.assert_called_once()
         process.wait.assert_called_once()
 
+    def test_device_enumeration_accepts_nonzero_exit_and_filters_audio_devices(self):
+        listing = (
+            '[dshow] "Synthetic camera" (video)\n'
+            '[dshow] "Synthetic microphone" (audio)\n'
+            '[dshow]   Alternative name "@device_cm_synthetic"\n'
+            '[dshow] "Synthetic line in" (audio)\n'
+            '[dshow] "Synthetic microphone" (audio)\n'
+        )
+        with patch.object(demo.sys, "platform", "win32"), \
+                patch.object(demo.subprocess, "run",
+                             return_value=MagicMock(returncode=1, stderr=listing)) as run:
+            self.assertEqual(demo.list_audio_devices("ffmpeg"),
+                             ["Synthetic microphone", "Synthetic line in"])
+        self.assertIn("-list_devices", run.call_args.args[0])
+        with patch.object(demo.sys, "platform", "win32"), \
+                patch.object(demo.subprocess, "run",
+                             return_value=MagicMock(returncode=1, stderr="")):
+            with self.assertRaisesRegex(demo.VoiceTestError, "no DirectShow audio devices"):
+                demo.list_audio_devices("ffmpeg")
+        with patch.object(demo.sys, "platform", "linux"), \
+                patch.object(demo.subprocess, "run") as run:
+            with self.assertRaisesRegex(demo.VoiceTestError, "Windows DirectShow"):
+                demo.list_audio_devices("ffmpeg")
+        run.assert_not_called()
+
+    def test_startup_failure_and_stop_timeout_release_recording_process(self):
+        for startup in (True, False):
+            with self.subTest(startup=startup):
+                process = MagicMock(returncode=None)
+                process.poll.return_value = None
+                if startup:
+                    ready_error = demo.VoiceTestError("Microphone startup failed")
+                else:
+                    ready_error = None
+                    process.wait.side_effect = [
+                        demo.subprocess.TimeoutExpired("ffmpeg", 15), 0,
+                    ]
+                with patch.object(demo.subprocess, "Popen", return_value=process), \
+                        patch.object(demo, "wait_for_recording", side_effect=ready_error):
+                    with self.assertRaises(demo.VoiceTestError):
+                        started = demo.start_recording(
+                            "ffmpeg", "Synthetic microphone", self.audio, self.directory,
+                        )
+                        demo.stop_recording(started, self.audio)
+                process.kill.assert_called_once()
+                process.stdin.close.assert_called_once()
+
+    def test_stop_reads_auto_finished_recording_without_writing_to_closed_process(self):
+        process = MagicMock(returncode=0)
+        process.poll.return_value = 0
+        process.wait.return_value = 0
+        demo.stop_recording(process, self.audio)
+        process.stdin.write.assert_not_called()
+        process.kill.assert_not_called()
+        process.stdin.close.assert_called_once()
+
     def test_recorder_announces_start_only_after_audio_is_ready_and_flushes(self):
         process = MagicMock()
         process.poll.return_value = None

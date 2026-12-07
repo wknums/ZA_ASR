@@ -165,11 +165,22 @@ Install optional UI dependencies into the root environment and start on loopback
 .\.venv\Scripts\python.exe -m streamlit run .\.local\botlhale-voice-demo\app.py --server.address 127.0.0.1 --server.port 8501 --browser.gatherUsageStats false
 ```
 
-Open `http://127.0.0.1:8501`. Choose Sync/Async, upload audio, and optionally select
-input/output languages and voice generation. Relative environment-file paths are
+Open `http://127.0.0.1:8501`. Choose Sync/Async and either upload audio or select
+**Record microphone**, choose a Windows audio input from the dropdown, and use
+the single **Start recording** / **Stop recording** toggle. It turns red only
+once recording is active. Recording uses the server machine's
+DirectShow inputs (the same as the CLI), stops automatically after 10 minutes,
+and can be previewed before transcription. Optionally select input/output
+languages and voice generation. Relative environment-file paths are
 repository-relative. Streamlit defaults to 200 MB per uploaded file. The UI
 retains results in session memory, not a shared disk history, and uses temporary
 working audio. See the [UI README](.local/botlhale-voice-demo/README.md).
+
+The **Text to speech** panel also generates speech directly from up to 5,000
+characters of typed or pasted text in a selected language. Preview the audio and
+select **Save speech MP3 as...** to choose a folder and filename in Chrome or Edge
+on localhost or HTTPS. No automatic download occurs. This option uses the sidebar's
+credentials and network timeout without requiring audio input, ASR, or FFmpeg.
 
 Audio and text are sent to Botlhale and its upload/download storage endpoints.
 Use non-sensitive recordings only. Logs can contain transcripts and local paths.

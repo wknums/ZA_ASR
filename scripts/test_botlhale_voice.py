@@ -389,7 +389,33 @@ def wait_for_stop(process: subprocess.Popen[bytes]) -> None:
     print("Recording stopped by FFmpeg; checking its exit status.")
 
 
-def record_mp3(ffmpeg: str, device: str, destination: Path, directory: Path) -> float:
+def list_audio_devices(ffmpeg: str) -> list[str]:
+    if sys.platform != "win32":
+        raise VoiceTestError("Microphone recording requires Windows DirectShow.")
+    result = subprocess.run(
+        [ffmpeg, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+    )
+    # Enumeration intentionally exits nonzero because "dummy" is not an input.
+    devices = list(dict.fromkeys(re.findall(r'"([^"]+)" \(audio\)', result.stderr)))
+    if not devices:
+        raise VoiceTestError("FFmpeg found no DirectShow audio devices. Check microphone permissions.")
+    return devices
+
+
+def close_recording(process: subprocess.Popen[bytes]) -> None:
+    try:
+        if process.returncode is None and process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+    finally:
+        if process.stdin is not None:
+            process.stdin.close()
+
+
+def start_recording(
+    ffmpeg: str, device: str, destination: Path, directory: Path,
+) -> subprocess.Popen[bytes]:
     progress = directory / "ffmpeg-progress.txt"
     with (directory / "ffmpeg-recording.log").open("wb") as errors:
         process = subprocess.Popen([
@@ -399,34 +425,46 @@ def record_mp3(ffmpeg: str, device: str, destination: Path, directory: Path) -> 
             "-t", str(MAX_RECORD_SECONDS), "-ac", "1", "-ar", "16000",
             "-c:a", "libmp3lame", "-b:a", "64k", str(destination),
         ], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errors)
-        finished = False
+    ready = False
+    try:
+        wait_for_recording(process, progress)
+        ready = True
+        return process
+    finally:
+        if not ready:
+            close_recording(process)
+
+
+def stop_recording(process: subprocess.Popen[bytes], destination: Path) -> float:
+    stopped = time.perf_counter()
+    try:
+        if process.poll() is None:
+            if process.stdin is None:
+                raise VoiceTestError("FFmpeg recording control pipe is unavailable.")
+            process.stdin.write(b"q\n")
+            process.stdin.flush()
         try:
-            wait_for_recording(process, progress)
-            print(
-                "Recording has started. Speak now. Press Enter again to stop (maximum 10 minutes).",
-                flush=True,
-            )
-            wait_for_stop(process)
-            stopped = time.perf_counter()
-            if process.poll() is None:
-                if process.stdin is None:
-                    raise VoiceTestError("FFmpeg recording control pipe is unavailable.")
-                process.stdin.write(b"q\n")
-                process.stdin.flush()
-            try:
-                code = process.wait(timeout=15)
-                finished = True
-            except subprocess.TimeoutExpired:
-                raise VoiceTestError("FFmpeg did not finalize the MP3 in time.") from None
-            if code != 0 or not destination.exists() or destination.stat().st_size == 0:
-                raise VoiceTestError("FFmpeg recording failed; see console diagnostics.")
-            return stopped
-        finally:
-            if not finished and process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
-            if process.stdin is not None:
-                process.stdin.close()
+            code = process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            raise VoiceTestError("FFmpeg did not finalize the MP3 in time.") from None
+        if code != 0 or not destination.exists() or destination.stat().st_size == 0:
+            raise VoiceTestError("FFmpeg recording failed; see console diagnostics.")
+        return stopped
+    finally:
+        close_recording(process)
+
+
+def record_mp3(ffmpeg: str, device: str, destination: Path, directory: Path) -> float:
+    process = start_recording(ffmpeg, device, destination, directory)
+    try:
+        print(
+            "Recording has started. Speak now. Press Enter again to stop (maximum 10 minutes).",
+            flush=True,
+        )
+        wait_for_stop(process)
+        return stop_recording(process, destination)
+    finally:
+        close_recording(process)
 
 
 def prepare_input_mp3(
@@ -639,15 +677,7 @@ def main(
             if not ffmpeg:
                 raise VoiceTestError("FFmpeg is missing. Install FFmpeg and add its bin directory to PATH.")
             if args.list_devices:
-                result = subprocess.run(
-                    [ffmpeg, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
-                )
-                # Enumeration intentionally exits nonzero because "dummy" is not an input.
-                devices = re.findall(r'"([^"]+)" \(audio\)', result.stderr)
-                if not devices:
-                    raise VoiceTestError("FFmpeg found no DirectShow audio devices. Check microphone permissions.")
-                print("\n".join(devices))
+                print("\n".join(list_audio_devices(ffmpeg)))
                 return 0
             ffplay = shutil.which("ffplay") if args.generate_voice else None
             if args.generate_voice and not ffplay:
